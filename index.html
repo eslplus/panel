@@ -283,14 +283,19 @@ let B = null, view = null, calMonth = null, tSearch = "";
 let RF = {status:"Beklemede", teacher:"", type:"", q:""};
 
 /* ---------- API ---------- */
+async function post(payload){ const r = await fetch(CFG.apiUrl,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)}); return await r.json(); }
 async function api(action, body={}){
-  const payload = Object.assign({action, token}, body);
+  const sent = token, payload = Object.assign({action, token}, body);
   let out;
   try{
     if(DEMO) out = await DemoApi(payload);
-    else { const r = await fetch(CFG.apiUrl,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)}); out = await r.json(); }
-  }catch(e){ out = {ok:false, error:"Bağlantı kurulamadı. İnternetinizi kontrol edip tekrar deneyin."}; }
-  if(!out.ok && out.relogin){ logout(true); }
+    else out = await post(payload);
+  }catch(e){
+    // Google's server sometimes fails the first request after a quiet period: try once more before giving up
+    try{ if(DEMO) throw e; await new Promise(r=>setTimeout(r,800)); out = await post(payload); }
+    catch(e2){ out = {ok:false, error:"Bağlantı kurulamadı. İnternetinizi kontrol edip tekrar deneyin."}; }
+  }
+  if(!out.ok && out.relogin){ if(sent && sent===token) logout(true); else out.stale = true; }
   return out;
 }
 function toast(msg){ const t=document.createElement("div"); t.className="toast"; t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),2600); }
@@ -298,12 +303,14 @@ function toast(msg){ const t=document.createElement("div"); t.className="toast";
 /* ---------- login ---------- */
 function showLogin(){ document.body.classList.remove("menu"); closeDrawer(); $("app").classList.add("hide"); $("login").classList.remove("hide"); $("ldemo").classList.toggle("hide",!DEMO); }
 $("lform").addEventListener("submit", async e=>{
-  e.preventDefault(); $("lerr").textContent=""; $("lgo").disabled=true;
+  e.preventDefault(); if($("lgo").disabled) return; $("lerr").textContent="";
+  const label=$("lgo").textContent; $("lgo").disabled=true; $("lgo").textContent="Giriş yapılıyor…";
   const r = await api("login",{email:$("lmail").value.trim(), code:$("lcode").value.trim()});
-  $("lgo").disabled=false;
+  $("lgo").disabled=false; $("lgo").textContent=label;
   if(!r.ok){ $("lerr").textContent=r.error; return; }
   token=r.token; if(!DEMO) store.set("eslpanel-session",{token, at:Date.now()});
-  $("lcode").value=""; await load(true);
+  $("lcode").value="";
+  if(r.bootstrap) show(r.bootstrap, true); else await load(true);
 });
 document.querySelectorAll("[data-demo]").forEach(b=>b.addEventListener("click",()=>{ $("lmail").value=b.dataset.demo; $("lcode").value="123456"; $("lform").requestSubmit(); }));
 function logout(expired){ if(token && !expired) api("logout"); token=null; store.del("eslpanel-session"); B=null; showLogin(); if(expired) $("lerr").textContent="Oturumunuz sona erdi, lütfen tekrar giriş yapın."; }
@@ -311,8 +318,13 @@ $("logout").addEventListener("click",()=>logout(false));
 
 /* ---------- load ---------- */
 async function load(first){
+  const sent = token;
   const r = await api("bootstrap");
+  if(sent !== token) return; // a newer login or logout happened while waiting: ignore this old answer
   if(!r.ok){ if(!r.relogin){ showLogin(); $("lerr").textContent=r.error; } return; }
+  show(r, first);
+}
+function show(r, first){
   B = r; $("login").classList.add("hide"); $("app").classList.remove("hide");
   $("meName").textContent=B.me.name; $("meRole").textContent=B.me.role;
   if(first || !view) view = mgr() ? "overview" : "mine";
@@ -793,6 +805,8 @@ function openStudent(email){
 
 /* ---------- start ---------- */
 if(DEMO){ $("demoBar").classList.remove("hide"); }
+function tokenAlive(t){ const p=String(t||"").split("|"); return p.length===4 && +p[1] > Date.now()+60000; }
+if(token && !tokenAlive(token)){ token=null; store.del("eslpanel-session"); }
 if(token) load(true); else showLogin();
 }
 </script>
