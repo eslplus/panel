@@ -633,8 +633,9 @@ function vCalendar(){
 /* ---------- students: Weekly Lab analytics ---------- */
 let LABD=null, SF={week:"",teacher:"",pkg:"",q:""};
 const S_=window.LabStats;
+const num1 = x => x===null||x===undefined ? "–" : (Math.round(x*10)/10).toLocaleString("tr-TR",{maximumFractionDigits:1});
 const pctTxt = x => x===null||x===undefined ? "–" : x+"%";
-const delta = x => x===null||x===undefined ? '<span class="muted">–</span>' : '<span class="dl '+(x>0?"up":x<0?"down":"")+'">'+(x>0?"+":x<0?"−":"±")+Math.abs(x)+'</span>';
+const delta = x => x===null||x===undefined ? '<span class="muted">–</span>' : '<span class="dl '+(x>0?"up":x<0?"down":"")+'">'+(x>0?"+":x<0?"−":"±")+num1(Math.abs(x))+'</span>';
 function lineChart(pts, opt){
   opt=opt||{}; const W=600,H=230,L=36,Rr=30,T=24,Bm=30,P0=L+28, n=pts.length, xs=i=> n<2 ? (P0+W-Rr)/2 : P0+i*(W-P0-Rr)/(n-1), ys=v=>T+(100-v)*(H-T-Bm)/100;
   let g='';
@@ -662,8 +663,8 @@ function stackChart(series){
     let acc=0;
     S_.SECTIONS.forEach(sec=>{ const v=x.row.scores[sec.k]; if(!v) { return; } const y1=ys(acc+v), y0=ys(acc);
       g+='<rect x="'+x0+'" y="'+y1+'" width="'+bw+'" height="'+Math.max(0,y0-y1-1)+'" fill="'+SEC_COL[sec.k]+'"><title>'+esc(x.label+' · '+sec.name+': '+v+' / '+sec.max)+'</title></rect>'; acc+=v; });
-    g+='<text x="'+cx+'" y="'+(ys(acc)-8)+'" text-anchor="middle" class="vl" style="font-size:16px">'+acc+'</text>';
-    if(x.delta!==null && x.delta!==undefined) g+='<text x="'+cx+'" y="'+(H-5)+'" text-anchor="middle" class="ax" style="fill:'+(x.delta>0?"#2E7D4F":x.delta<0?"#A30B37":"#6B7A8F")+';font-weight:700">'+(x.delta>0?"+":x.delta<0?"−":"±")+Math.abs(x.delta)+'</text>';
+    g+='<text x="'+cx+'" y="'+(ys(acc)-8)+'" text-anchor="middle" class="vl" style="font-size:16px">'+num1(x.row.total)+'</text>';
+    if(x.delta!==null && x.delta!==undefined) g+='<text x="'+cx+'" y="'+(H-5)+'" text-anchor="middle" class="ax" style="fill:'+(x.delta>0?"#2E7D4F":x.delta<0?"#A30B37":"#6B7A8F")+';font-weight:700">'+(x.delta>0?"+":x.delta<0?"−":"±")+num1(Math.abs(x.delta))+'</text>';
   });
   const legend='<div class="legend sec">'+S_.SECTIONS.map(sec=>'<span><i style="background:'+SEC_COL[sec.k]+'"></i>'+esc(sec.name)+' ('+sec.max+')</span>').join("")+'</div>';
   return '<svg class="chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Haftalık puan, bölümlere göre">'+g+'</svg>'+legend;
@@ -745,7 +746,7 @@ async function vStudents(){
     (M && !SF.teacher && !SF.pkg ? '<div class="two grp2">'+grpTable("Hocalara göre","teacher")+grpTable("Paketlere göre","package")+'</div>' : '')+
     '<div class="card"><div class="toolbar"><h2 style="margin-right:auto">Öğrenciler</h2><input id="sq" placeholder="Öğrenci ara" value="'+esc(SF.q)+'" aria-label="Öğrenci ara"></div>'+
       '<table class="tbl stack"><thead><tr><th>Öğrenci</th>'+(M?'<th class="hide-m">Hoca</th>':'')+'<th class="hide-m">Paket</th><th>Haftalar</th><th class="r">Son puan</th><th class="r hide-m" title="İlk haftadan son haftaya">Değişim</th><th class="hide-m">Gidişat</th></tr></thead><tbody>'+
-      stu.map(s=>'<tr class="click" data-s="'+esc(s.email)+'"><td><b>'+esc(s.name)+'</b></td>'+(M?'<td class="hide-m">'+esc(s.teacher)+'</td>':'')+'<td class="hide-m">'+esc(s.package)+'</td><td>'+dots(s.series)+'</td><td class="r"><span class="num" style="font-size:20px">'+(s.last??"–")+'</span></td><td class="r hide-m">'+delta(s.change)+'</td><td class="hide-m">'+spark(s.series.map(x=>x.total))+'</td></tr>').join("")+
+      stu.map(s=>'<tr class="click" data-s="'+esc(s.email)+'"><td><b>'+esc(s.name)+'</b></td>'+(M?'<td class="hide-m">'+esc(s.teacher)+'</td>':'')+'<td class="hide-m">'+esc(s.package)+'</td><td>'+dots(s.series)+'</td><td class="r"><span class="num" style="font-size:20px">'+num1(s.last)+'</span></td><td class="r hide-m">'+delta(s.change)+'</td><td class="hide-m">'+spark(s.series.map(x=>x.total))+'</td></tr>').join("")+
       '</tbody></table>'+(stu.length?'':'<div class="empty">Öğrenci bulunamadı.</div>')+'<div class="hint" style="margin-top:8px">Bir öğrenciye tıklayınca gelişim kartı açılır.</div></div>';
   const re=()=>vStudents();
   $("sw").onchange=e=>{SF.week=e.target.value;re();}; if(M) $("st").onchange=e=>{SF.teacher=e.target.value;re();}; $("sp").onchange=e=>{SF.pkg=e.target.value;re();};
@@ -768,8 +769,8 @@ function openStudent(email){
   const lastRow=[...P.series].reverse().find(x=>x.row);
   $("pane").innerHTML='<button class="x" id="dx" aria-label="Kapat">✕</button><div class="noprint"><h2 style="font-size:30px">'+esc(s.name)+'</h2><div class="hint">'+esc(s.email)+' · '+esc(s.teacher)+' · '+esc(s.package)+'</div><button class="btn sm line" id="ppdf" style="margin-top:10px">Gelişim kartını PDF olarak indir</button></div>'+
     '<div class="stats">'+
-      '<div class="stat hero"><div class="num">'+(P.last??"–")+'</div><div class="lb">Son puan'+(P.lastChange!==null?' ('+(P.lastChange>0?"+":P.lastChange<0?"−":"±")+Math.abs(P.lastChange)+' önceki haftaya göre)':'')+'</div></div>'+
-      '<div class="stat"><div class="num">'+(P.avgTotal??"–")+'</div><div class="lb">Ortalama</div></div>'+
+      '<div class="stat hero"><div class="num">'+num1(P.last)+'</div><div class="lb">Son puan'+(P.lastChange!==null?' ('+(P.lastChange>0?"+":P.lastChange<0?"−":"±")+num1(Math.abs(P.lastChange))+' önceki haftaya göre)':'')+'</div></div>'+
+      '<div class="stat"><div class="num">'+num1(P.avgTotal)+'</div><div class="lb">Ortalama</div></div>'+
       '<div class="stat"><div class="num">'+P.weeksDone+'<span style="font-size:20px"> / '+P.weeksOpen+'</span></div><div class="lb">Bitirdiği hafta</div></div>'+
       '<div class="stat"><div class="num">'+pctTxt(P.onTime)+'</div><div class="lb">Süresinde bitirme</div></div></div>'+
     '<div class="card"><h2>Haftalık puan</h2><div class="hint">Her sütun bir hafta (100 üzerinden); renkler bölümlerin puana katkısı, alttaki sayı önceki bitirdiği haftaya göre değişim.</div>'+
@@ -785,7 +786,7 @@ function openStudent(email){
     '<div class="card"><h2>Kurum genelinde en çok karıştırılan kelimeler</h2><div class="hint">Tüm öğrencilerin en çok karıştırdığı 6 kelime. <span class="chip warn">bu öğrenci de</span> işaretliler bu öğrencinin de karıştırdıkları.</div>'+
       '<ol class="words pool">'+S_.poolFor(D.wordPool, D.rows, email).slice(0,6).map(w=>'<li><span>'+esc(w.word)+' <span class="muted">· '+esc(w.week)+'</span></span>'+(w.mine?'<span class="chip warn">bu öğrenci de</span>':'')+'</li>').join("")+'</ol></div>'+
     '<div class="card"><h2>Hafta hafta</h2><table class="tbl"><thead><tr><th>Hafta</th><th class="r">Puan</th><th class="r">Süre</th><th>Durum</th></tr></thead><tbody>'+
-      P.series.slice().reverse().map(x=>'<tr><td>'+esc(x.longLabel)+'<div class="hint">'+esc(x.unit)+'</div></td><td class="r"><b>'+(x.row?x.row.total:"–")+'</b></td><td class="r">'+(x.row?x.row.spentMin+' dk':'–')+'</td><td>'+(x.row?(x.row.onTime?'<span class="chip s-Onaylandı">Süresinde</span>':'<span class="chip s-Beklemede">Geç</span>'):'<span class="chip s-İptal">Bitirmedi</span>')+'</td></tr>').join("")+'</tbody></table></div>';
+      P.series.slice().reverse().map(x=>'<tr><td>'+esc(x.longLabel)+'<div class="hint">'+esc(x.unit)+'</div></td><td class="r"><b>'+(x.row?num1(x.row.total):"–")+'</b></td><td class="r">'+(x.row?x.row.spentMin+' dk':'–')+'</td><td>'+(x.row?(x.row.onTime?'<span class="chip s-Onaylandı">Süresinde</span>':'<span class="chip s-Beklemede">Geç</span>'):'<span class="chip s-İptal">Bitirmedi</span>')+'</td></tr>').join("")+'</tbody></table></div>';
   $("drawer").classList.remove("hide"); $("pane").scrollTop=0; $("dx").onclick=closeDrawer;
   $("ppdf").onclick=()=>printReport("student", s.name+" · Gelişim kartı", s.teacher+" · "+s.package+" · "+D.weeks[0].label.split("–")[0]+" – "+D.weeks[D.weeks.length-1].label.split("–").pop());
 }

@@ -17,6 +17,7 @@
 
   function avg(a) { a = a.filter(function (x) { return x !== null && x !== undefined && !isNaN(x); }); return a.length ? a.reduce(function (s, x) { return s + x; }, 0) / a.length : null; }
   function round(x) { return x === null ? null : Math.round(x); }
+  function round1(x) { return x === null || x === undefined ? null : Math.round(x * 10) / 10; }
   function uniq(a) { var s = {}; return a.filter(function (x) { if (s[x]) return false; s[x] = 1; return true; }); }
   function byWeek(rows) { var m = {}; rows.forEach(function (r) { (m[r.weekId] = m[r.weekId] || []).push(r); }); return m; }
 
@@ -52,7 +53,7 @@
       var R = rows.filter(function (r) { return r[key] === n; }), roster = rosterRows.filter(function (s) { return s[key] === n; });
       var t = trend(R, weeks).filter(function (x) { return x.avg !== null; });
       return { name: n, students: roster.length, participation: summary(R, weeks, roster).participation, avgTotal: round(avg(R.map(function (r) { return r.total; }))),
-        change: t.length > 1 ? t[t.length - 1].avg - t[0].avg : null, results: R.length };
+        change: t.length > 1 ? round1(t[t.length - 1].avg - t[0].avg) : null, results: R.length };
     });
   }
 
@@ -85,8 +86,8 @@
     return {
       weeksDone: done.length, weeksOpen: weeks.length, series: series,
       avgTotal: round(avg(done.map(function (s) { return s.total; }))),
-      last: last ? last.total : null, lastChange: last && prev ? last.total - prev.total : null,
-      change: first && last && first !== last ? last.total - first.total : null,
+      last: last ? round1(last.total) : null, lastChange: last && prev ? round1(last.total - prev.total) : null,
+      change: first && last && first !== last ? round1(last.total - first.total) : null,
       sections: sectionPct(R), skills: skillPct(R),
       lastSections: last ? sectionPct([last.row]) : null, prevSections: prev ? sectionPct([prev.row]) : null,
       words: missedWords(R, 12), onTime: R.length ? round(R.filter(function (r) { return r.onTime; }).length / R.length * 100) : null
@@ -111,6 +112,6 @@
     return (pool || []).map(function (p) { return Object.assign({ mine: !!mine[p.weekId + "|" + p.word] }, p); });
   }
 
-  root.LabStats = { grammarNotes: grammarNotes, poolFor: poolFor, SECTIONS: SECTIONS, SKILLS: SKILLS, avg: avg, summary: summary, trend: trend, groups: groups, sectionPct: sectionPct, skillPct: skillPct, missedWords: missedWords, questions: questions, student: student };
+  root.LabStats = { round1: round1, grammarNotes: grammarNotes, poolFor: poolFor, SECTIONS: SECTIONS, SKILLS: SKILLS, avg: avg, summary: summary, trend: trend, groups: groups, sectionPct: sectionPct, skillPct: skillPct, missedWords: missedWords, questions: questions, student: student };
   if (typeof module !== "undefined") module.exports = root.LabStats;
 })(typeof window !== "undefined" ? window : this);
