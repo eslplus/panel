@@ -283,14 +283,19 @@ let B = null, view = null, calMonth = null, tSearch = "";
 let RF = {status:"Beklemede", teacher:"", type:"", q:""};
 
 /* ---------- API ---------- */
+async function post(payload){ const r = await fetch(CFG.apiUrl,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)}); return await r.json(); }
 async function api(action, body={}){
-  const payload = Object.assign({action, token}, body);
+  const sent = token, payload = Object.assign({action, token}, body);
   let out;
   try{
     if(DEMO) out = await DemoApi(payload);
-    else { const r = await fetch(CFG.apiUrl,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)}); out = await r.json(); }
-  }catch(e){ out = {ok:false, error:"Bağlantı kurulamadı. İnternetinizi kontrol edip tekrar deneyin."}; }
-  if(!out.ok && out.relogin){ logout(true); }
+    else out = await post(payload);
+  }catch(e){
+    // Google's server sometimes fails the first request after a quiet period: try once more before giving up
+    try{ if(DEMO) throw e; await new Promise(r=>setTimeout(r,800)); out = await post(payload); }
+    catch(e2){ out = {ok:false, error:"Bağlantı kurulamadı. İnternetinizi kontrol edip tekrar deneyin."}; }
+  }
+  if(!out.ok && out.relogin){ if(sent && sent===token) logout(true); else out.stale = true; }
   return out;
 }
 function toast(msg){ const t=document.createElement("div"); t.className="toast"; t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),2600); }
@@ -298,21 +303,26 @@ function toast(msg){ const t=document.createElement("div"); t.className="toast";
 /* ---------- login ---------- */
 function showLogin(){ document.body.classList.remove("menu"); closeDrawer(); $("app").classList.add("hide"); $("login").classList.remove("hide"); $("ldemo").classList.toggle("hide",!DEMO); }
 $("lform").addEventListener("submit", async e=>{
-  e.preventDefault(); $("lerr").textContent=""; $("lgo").disabled=true;
+  e.preventDefault(); if($("lgo").disabled) return; $("lerr").textContent="";
+  const label=$("lgo").textContent; $("lgo").disabled=true; $("lgo").textContent="Giriş yapılıyor…";
   const r = await api("login",{email:$("lmail").value.trim(), code:$("lcode").value.trim()});
-  $("lgo").disabled=false;
+  $("lgo").disabled=false; $("lgo").textContent=label;
   if(!r.ok){ $("lerr").textContent=r.error; return; }
+  resetSession(); // never carry another account's data or filters into this login
   token=r.token; if(!DEMO) store.set("eslpanel-session",{token, at:Date.now()});
   $("lcode").value="";
   if(r.bootstrap) show(r.bootstrap, true); else await load(true);
 });
 document.querySelectorAll("[data-demo]").forEach(b=>b.addEventListener("click",()=>{ $("lmail").value=b.dataset.demo; $("lcode").value="123456"; $("lform").requestSubmit(); }));
-function logout(expired){ if(token && !expired) api("logout"); token=null; store.del("eslpanel-session"); B=null; showLogin(); if(expired) $("lerr").textContent="Oturumunuz sona erdi, lütfen tekrar giriş yapın."; }
+function resetSession(){ B=null; view=null; LABD=null; SF={week:"",teacher:"",pkg:"",q:""}; RF={status:"Beklemede", teacher:"", type:"", q:""}; tSearch=""; }
+function logout(expired){ if(token && !expired) api("logout"); token=null; store.del("eslpanel-session"); resetSession(); showLogin(); if(expired) $("lerr").textContent="Oturumunuz sona erdi, lütfen tekrar giriş yapın."; }
 $("logout").addEventListener("click",()=>logout(false));
 
 /* ---------- load ---------- */
 async function load(first){
+  const sent = token;
   const r = await api("bootstrap");
+  if(sent !== token) return; // a newer login or logout happened while waiting: ignore this old answer
   if(!r.ok){ if(!r.relogin){ showLogin(); $("lerr").textContent=r.error; } return; }
   show(r, first);
 }
@@ -704,7 +714,7 @@ async function vStudents(){
     LABD=r;
   }
   const D=LABD, M=mgr(), weeksAll=D.weeks;
-  const inGroup = x => (!SF.teacher || x.teacher===SF.teacher) && (!SF.pkg || x.package===SF.pkg);
+  const inGroup = x => (!M || !SF.teacher || x.teacher===SF.teacher) && (!SF.pkg || x.package===SF.pkg);
   const roster=D.students.filter(inGroup), rowsG=D.rows.filter(inGroup);
   const weeks = SF.week ? weeksAll.filter(w=>w.id===SF.week) : weeksAll;
   const rows = rowsG.filter(r=>!SF.week || r.weekId===SF.week);
@@ -797,6 +807,8 @@ function openStudent(email){
 
 /* ---------- start ---------- */
 if(DEMO){ $("demoBar").classList.remove("hide"); }
+function tokenAlive(t){ const p=String(t||"").split("|"); return p.length===4 && +p[1] > Date.now()+60000; }
+if(token && !tokenAlive(token)){ token=null; store.del("eslpanel-session"); }
 if(token) load(true); else showLogin();
 }
 </script>
