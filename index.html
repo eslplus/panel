@@ -162,7 +162,8 @@ details.amend .acts{margin-top:8px}
 .chart .vl{font-size:13px;fill:#08275F;font-weight:700;font-family:Inter,sans-serif}
 .bars{display:grid;gap:9px;margin-top:10px}
 .bars .bar{height:auto;background:none;border-radius:0;overflow:visible;margin-top:0;display:grid;grid-template-columns:minmax(110px,38%) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:13.5px}
-.bars .bar .bn{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pdot{color:var(--red,#A30B37);font-weight:700;font-size:20px;line-height:1;margin-left:3px;vertical-align:-1px}.pnote .pdot{margin:0 4px 0 0}.pnote{margin-top:10px}
+.bars .bar .bn{color:var(--ink);overflow:hidden;line-height:1.25;overflow-wrap:anywhere}
 .bars .bar .bt{height:12px;background:#F1EADD;border-radius:999px;overflow:hidden}
 .bars .bar .bf{display:block;height:100%;background:var(--blue);border-radius:999px}
 .bars .bar .bf.low{background:var(--red)}
@@ -308,12 +309,14 @@ $("lform").addEventListener("submit", async e=>{
   const r = await api("login",{email:$("lmail").value.trim(), code:$("lcode").value.trim()});
   $("lgo").disabled=false; $("lgo").textContent=label;
   if(!r.ok){ $("lerr").textContent=r.error; return; }
+  resetSession(); // never carry another account's data or filters into this login
   token=r.token; if(!DEMO) store.set("eslpanel-session",{token, at:Date.now()});
   $("lcode").value="";
   if(r.bootstrap) show(r.bootstrap, true); else await load(true);
 });
 document.querySelectorAll("[data-demo]").forEach(b=>b.addEventListener("click",()=>{ $("lmail").value=b.dataset.demo; $("lcode").value="123456"; $("lform").requestSubmit(); }));
-function logout(expired){ if(token && !expired) api("logout"); token=null; store.del("eslpanel-session"); B=null; showLogin(); if(expired) $("lerr").textContent="Oturumunuz sona erdi, lütfen tekrar giriş yapın."; }
+function resetSession(){ B=null; view=null; LABD=null; SF={week:"",teacher:"",pkg:"",q:""}; RF={status:"Beklemede", teacher:"", type:"", q:""}; tSearch=""; }
+function logout(expired){ if(token && !expired) api("logout"); token=null; store.del("eslpanel-session"); resetSession(); showLogin(); if(expired) $("lerr").textContent="Oturumunuz sona erdi, lütfen tekrar giriş yapın."; }
 $("logout").addEventListener("click",()=>logout(false));
 
 /* ---------- load ---------- */
@@ -712,14 +715,15 @@ async function vStudents(){
     LABD=r;
   }
   const D=LABD, M=mgr(), weeksAll=D.weeks;
-  const inGroup = x => (!SF.teacher || x.teacher===SF.teacher) && (!SF.pkg || x.package===SF.pkg);
+  const tList = t => String(t||"").split(", ").filter(String);
+  const inGroup = x => (!M || !SF.teacher || tList(x.teacher).includes(SF.teacher)) && (!SF.pkg || x.package===SF.pkg);
   const roster=D.students.filter(inGroup), rowsG=D.rows.filter(inGroup);
   const weeks = SF.week ? weeksAll.filter(w=>w.id===SF.week) : weeksAll;
   const rows = rowsG.filter(r=>!SF.week || r.weekId===SF.week);
   const sum=S_.summary(rows, weeks, roster), tr=S_.trend(rowsG, weeksAll);
   const qWeek = SF.week || [...weeksAll].reverse().find(w=>rowsG.some(r=>r.weekId===w.id) && rowsG.filter(r=>r.weekId===w.id).length>=3)?.id || weeksAll[weeksAll.length-1].id;
   const qW = weeksAll.find(w=>w.id===qWeek), hard=S_.questions(rowsG.filter(r=>r.weekId===qWeek)).slice(0,6);
-  const teachers=[...new Set(D.students.map(s=>s.teacher))].sort((a,b)=>a.localeCompare(b,"tr")), pkgs=[...new Set(D.students.map(s=>s.package))].sort((a,b)=>a.localeCompare(b,"tr"));
+  const teachers=[...new Set(D.students.flatMap(s=>tList(s.teacher)).concat(D.rows.map(r=>r.teacher)))].sort((a,b)=>a.localeCompare(b,"tr")), pkgs=[...new Set(D.students.map(s=>s.package))].sort((a,b)=>a.localeCompare(b,"tr"));
   const opt=(v,l,sel)=>'<option value="'+esc(v)+'"'+(v===sel?" selected":"")+'>'+esc(l)+'</option>';
   const fw = SF.week ? weeksAll.find(w=>w.id===SF.week) : weeksAll[weeksAll.length-1];
   const showFunnel = M && !SF.teacher && !SF.pkg;
@@ -770,11 +774,19 @@ async function vStudents(){
   };
   $("scsv").onclick=()=>{
     const wk=Object.fromEntries(weeksAll.map(w=>[w.id,w.label]));
-    const head=["Hafta","Öğrenci","E-posta","Hoca","Paket","Vocabulary 1","Vocabulary 2","Grammar","Reading","Writing","Listening","Toplam","Süre (dk)","Süresinde"];
+    const head=["Hafta","Öğrenci","E-posta","Hoca","Paket","Vocabulary 1 · Definition (Tanım)","Vocabulary 2 · Synonym (Eşanlam)","Grammar","Reading","Writing","Listening","Toplam","Süre (dk)","Süresinde"];
     const out=rows.map(r=>[wk[r.weekId],r.name,r.email,r.teacher,r.package,r.scores.v1,r.scores.v2,r.scores.g,r.scores.r,r.scores.w,r.scores.l,r.total,r.spentMin,r.onTime?"Evet":"Geç"]);
     const csv="﻿"+[head].concat(out).map(r=>r.map(x=>'"'+String(x??"").replace(/"/g,'""')+'"').join(";")).join("\n");
     const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"})); a.download="esl-plus-lab-sonuclari-"+B.today+".csv"; document.body.appendChild(a); a.click(); a.remove();
   };
+}
+// Which teacher the student worked with, and when (from the teacher chosen in each week's lab)
+function histCard(D, email){
+  const H=(D.history||{})[email]||[]; if(!H.length) return "";
+  const wl=id=>{ const w=D.weeks.find(x=>x.id===id); return w?w.short:dt(id); };
+  const curT=new Set(); const lastByPkg={}; H.forEach(h=>lastByPkg[h.package]=h); Object.values(lastByPkg).forEach(h=>curT.add(h));
+  return '<div class="card"><h2>Hoca geçmişi</h2><div class="hint">Öğrencinin her hafta lab\'da seçtiği hocaya göre. Yeni hoca, öğrencinin önceki haftalarını da görür.</div><table class="tbl"><thead><tr><th>Hoca</th><th>Paket</th><th>Dönem</th><th class="r">Hafta</th></tr></thead><tbody>'+
+    H.slice().reverse().map(h=>'<tr><td><b>'+esc(h.teacher)+'</b>'+(curT.has(h)?' <span class="chip s-Onaylandı">şu an</span>':'')+'</td><td>'+esc(h.package)+'</td><td>'+esc(h.from===h.to?wl(h.from):wl(h.from)+' – '+wl(h.to))+'</td><td class="r">'+h.n+'</td></tr>').join("")+'</tbody></table></div>';
 }
 function openStudent(email){
   const D=LABD, s=D.students.find(x=>x.email===email), P=S_.student(D.rows, D.weeks, email);
@@ -795,10 +807,11 @@ function openStudent(email){
         (!g.done?'Bu haftayı bitirmedi.':!g.weak.length?'Tam puan; bu konuda eksik görünmüyor.':'Tekrar etmeli: '+g.weak.map(w=>esc(w.desc)+(w.of>1?' ('+w.wrong+' / '+w.of+' soru)':'')).join('; ')+'.')+'</div></div>').join("")+'</div></div>'+
     '<div class="card"><h2>Tekrar etmesi gereken kelimeler</h2><div class="hint">Yanlış eşleştirdiği kelimeler; sayı, kaç kez karıştırdığı</div>'+
       (P.words.length?'<div class="wchips">'+P.words.map(w=>'<span class="chip info">'+esc(w.word)+(w.n>1?' ×'+w.n:'')+'</span>').join("")+'</div>':'<div class="empty">Karıştırdığı kelime yok.</div>')+'</div>'+
-    '<div class="card"><h2>Kurum genelinde en çok karıştırılan kelimeler</h2><div class="hint">Tüm öğrencilerin en çok karıştırdığı 6 kelime. <span class="chip warn">bu öğrenci de</span> işaretliler bu öğrencinin de karıştırdıkları.</div>'+
-      '<ol class="words pool">'+S_.poolFor(D.wordPool, D.rows, email).slice(0,6).map(w=>'<li><span>'+esc(w.word)+' <span class="muted">· '+esc(w.week)+'</span></span>'+(w.mine?'<span class="chip warn">bu öğrenci de</span>':'')+'</li>').join("")+'</ol></div>'+
+    '<div class="card"><h2>Kurum genelinde en çok zorlanılan kelimeler</h2><div class="hint">Öğrencilerin en çok zorlandığı 6 kelime.</div>'+
+      '<ol class="words pool">'+S_.poolFor(D.wordPool, D.rows, email).slice(0,6).map(w=>'<li><span>'+esc(w.word)+(w.mine?'<span class="pdot" title="Öncelikli tekrar">•</span>':'')+' <span class="muted">· '+esc(w.week)+'</span></span></li>').join("")+'</ol>'+(S_.poolFor(D.wordPool, D.rows, email).slice(0,6).some(w=>w.mine)?'<div class="hint pnote"><span class="pdot">•</span> İşaretli kelimeler bu öğrenci için öncelikli tekrar önerilir.</div>':'')+'</div>'+
+    histCard(D, email)+
     '<div class="card"><h2>Hafta hafta</h2><table class="tbl"><thead><tr><th>Hafta</th><th class="r">Puan</th><th class="r">Süre</th><th>Durum</th></tr></thead><tbody>'+
-      P.series.slice().reverse().map(x=>'<tr><td>'+esc(x.longLabel)+'<div class="hint">'+esc(x.unit)+'</div></td><td class="r"><b>'+(x.row?num1(x.row.total):"–")+'</b></td><td class="r">'+(x.row?x.row.spentMin+' dk':'–')+'</td><td>'+(x.row?(x.row.onTime?'<span class="chip s-Onaylandı">Süresinde</span>':'<span class="chip s-Beklemede">Geç</span>'):'<span class="chip s-İptal">Bitirmedi</span>')+'</td></tr>').join("")+'</tbody></table></div>';
+      P.series.slice().reverse().map(x=>'<tr><td>'+esc(x.longLabel)+'<div class="hint">'+[x.unit, x.row&&x.row.teacher, x.row&&x.row.package].filter(Boolean).map(esc).join(' · ')+'</div></td><td class="r"><b>'+(x.row?num1(x.row.total):"–")+'</b></td><td class="r">'+(x.row?x.row.spentMin+' dk':'–')+'</td><td>'+(x.row?(x.row.onTime?'<span class="chip s-Onaylandı">Süresinde</span>':'<span class="chip s-Beklemede">Geç</span>'):'<span class="chip s-İptal">Bitirmedi</span>')+'</td></tr>').join("")+'</tbody></table></div>';
   $("drawer").classList.remove("hide"); $("pane").scrollTop=0; $("dx").onclick=closeDrawer;
   $("ppdf").onclick=()=>printReport("student", s.name+" · Gelişim kartı", s.teacher+" · "+s.package+" · "+D.weeks[0].label.split("–")[0]+" – "+D.weeks[D.weeks.length-1].label.split("–").pop());
 }

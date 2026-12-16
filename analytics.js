@@ -4,7 +4,7 @@
      skills:{tfng,rmcq,rgap,lmcq,ldetail,spell,retention}, items:"V1:... V2:... G:... R:... W:... L:... RV:..", wrongWords:[...] } */
 (function (root) {
   var SECTIONS = [
-    { k: "v1", name: "Vocabulary 1", max: 10 }, { k: "v2", name: "Vocabulary 2", max: 10 },
+    { k: "v1", name: "Vocabulary 1 · Definition (Tanım)", max: 10 }, { k: "v2", name: "Vocabulary 2 · Synonym (Eşanlam)", max: 10 },
     { k: "g", name: "Grammar", max: 10 }, { k: "r", name: "Reading", max: 25 },
     { k: "w", name: "Writing", max: 20 }, { k: "l", name: "Listening", max: 25 }
   ];
@@ -13,7 +13,7 @@
     { k: "rgap", name: "Reading · boşluk doldurma" }, { k: "lmcq", name: "Listening · çoktan seçmeli" },
     { k: "ldetail", name: "Listening · detay" }, { k: "spell", name: "Spelling" }, { k: "retention", name: "Kelime hatırlama (tekrar)" }
   ];
-  var CODE_NAMES = { V1: "Vocabulary 1", V2: "Vocabulary 2", G: "Grammar", R: "Reading", W: "Writing", L: "Listening", RV: "Tekrar kelimesi" };
+  var CODE_NAMES = { V1: "Vocabulary 1 · Definition (Tanım)", V2: "Vocabulary 2 · Synonym (Eşanlam)", G: "Grammar", R: "Reading", W: "Writing", L: "Listening", RV: "Tekrar kelimesi" };
 
   function avg(a) { a = a.filter(function (x) { return x !== null && x !== undefined && !isNaN(x); }); return a.length ? a.reduce(function (s, x) { return s + x; }, 0) / a.length : null; }
   function round(x) { return x === null ? null : Math.round(x); }
