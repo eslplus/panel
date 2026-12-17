@@ -686,6 +686,28 @@ function stackChart(series){
   const legend='<div class="legend sec">'+S_.SECTIONS.map(sec=>'<span><i style="background:'+SEC_COL[sec.k]+'"></i>'+esc(sec.name)+' ('+sec.max+')</span>').join("")+'</div>';
   return '<svg class="chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Haftalık puan, bölümlere göre">'+g+'</svg>'+legend;
 }
+// Monthly line: a week belongs to the month of its Thursday (same rule as the lab Sheet's "Ay" column)
+function monthChart(series){
+  const M=[]; series.forEach(x=>{ const t=new Date(x.id+"T12:00:00"); t.setDate(t.getDate()+3); const k=t.getFullYear()+"-"+String(t.getMonth()+1).padStart(2,"0");
+    let m=M.find(z=>z.k===k); if(!m){ m={k, y:t.getFullYear(), name:t.toLocaleDateString("tr-TR",{month:"long"}), sum:0, done:0, weeks:0}; M.push(m); }
+    m.weeks++; if(x.row){ m.sum+=x.row.total; m.done++; } });
+  M.forEach(m=>m.avg=m.done? Math.round(m.sum/m.done*10)/10 : null);
+  if(M.length>12) M.splice(0, M.length-12);   // the last 12 months; every week stays in the "Hafta hafta" table
+  const short=M.length>6;
+  if(!M.some(m=>m.avg!==null)) return '<div class="empty">Henüz bitirilen hafta yok.</div>';
+  const years=new Set(M.map(m=>m.y)).size>1, W=600,H=230,L=34,Rr=24,T=26,Bm=48, n=M.length, xs=i=>n===1?(L+W-Rr)/2:L+20+i*(W-L-Rr-40)/(n-1), ys=v=>T+(100-v)*(H-T-Bm)/100;
+  let g='',d='',seg=false,prev=null;
+  [0,25,50,75,100].forEach(v=>{ g+='<line x1="'+L+'" x2="'+(W-Rr)+'" y1="'+ys(v)+'" y2="'+ys(v)+'" stroke="#EDE5D6"/><text x="'+(L-8)+'" y="'+(ys(v)+4)+'" text-anchor="end" class="ax">'+v+'</text>'; });
+  M.forEach((m,i)=>{ const nm=short? m.name.slice(0,3) : m.name, lab=nm.charAt(0).toLocaleUpperCase("tr-TR")+nm.slice(1)+(years?" "+String(m.y).slice(2):"");
+    g+='<text x="'+xs(i)+'" y="'+(H-24)+'" text-anchor="middle" class="ax">'+esc(lab)+'</text><text x="'+xs(i)+'" y="'+(H-8)+'" text-anchor="middle" class="ax" style="fill:#6B7A8F">'+m.done+'/'+m.weeks+(short?'':' hafta')+'</text>';
+    if(m.avg===null){ seg=false; return; }
+    d+=(seg?'L':'M')+xs(i).toFixed(1)+' '+ys(m.avg).toFixed(1)+' '; seg=true; });
+  g+='<path d="'+d+'" fill="none" stroke="#3771A2" stroke-width="2.5"/>';
+  M.forEach((m,i)=>{ if(m.avg===null) return; const ch=prev===null?null:Math.round((m.avg-prev)*10)/10; prev=m.avg;
+    g+='<circle cx="'+xs(i)+'" cy="'+ys(m.avg)+'" r="5" fill="#08275F"><title>'+esc(m.name+': '+num1(m.avg))+'</title></circle><text x="'+xs(i)+'" y="'+(ys(m.avg)-12)+'" text-anchor="middle" class="vl" style="font-size:'+(short?12:15)+'px">'+(short?Math.round(m.avg):num1(m.avg))+
+      (ch===null||short?'':' <tspan style="font-size:12px;fill:'+(ch>0?"#2E7D4F":ch<0?"#A30B37":"#6B7A8F")+'">'+(ch>0?"+":ch<0?"−":"±")+num1(Math.abs(ch))+'</tspan>')+'</text>'; });
+  return '<svg class="chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Aylık ortalama puan">'+g+'</svg>';
+}
 function spark(vals){
   const W=86,H=26, n=vals.length, xs=i=>3+i*(W-6)/Math.max(1,n-1), ys=v=>H-3-v*(H-6)/100;
   let d='',seg=false,dots='';
@@ -821,8 +843,9 @@ function openStudent(email){
       '<div class="stat"><div class="num">'+num1(P.avgTotal)+'</div><div class="lb">Ortalama</div></div>'+
       '<div class="stat"><div class="num">'+P.weeksDone+'<span style="font-size:20px"> / '+P.weeksOpen+'</span></div><div class="lb">Bitirdiği hafta</div></div>'+
       '<div class="stat"><div class="num">'+pctTxt(P.onTime)+'</div><div class="lb">Süresinde bitirme</div></div></div>'+
-    '<div class="card"><h2>Haftalık puan</h2><div class="hint">Her sütun bir hafta (100 üzerinden); renkler bölümlerin puana katkısı, alttaki sayı önceki bitirdiği haftaya göre değişim.</div>'+
-      stackChart((()=>{ let prev=null; return P.series.map(x=>{ const d=x.row&&prev!==null? x.row.total-prev : null; if(x.row) prev=x.row.total; return Object.assign({delta:d},x); }); })())+'</div>'+
+    '<div class="card"><h2>Haftalık puan · son 4 hafta</h2><div class="hint">Her sütun bir hafta (100 üzerinden); renkler bölümlerin puana katkısı, alttaki sayı önceki bitirdiği haftaya göre değişim.'+(P.series.length>4?' Önceki haftalar aşağıdaki aylık grafikte ve "Hafta hafta" tablosunda.':'')+'</div>'+
+      stackChart((()=>{ let prev=null; return P.series.map(x=>{ const d=x.row&&prev!==null? x.row.total-prev : null; if(x.row) prev=x.row.total; return Object.assign({delta:d},x); }); })().slice(-4))+'</div>'+
+    '<div class="card"><h2>Aylık gelişim</h2><div class="hint">Her nokta o ay bitirdiği haftaların ortalama puanı (100 üzerinden); altında o ay bitirdiği hafta sayısı. En fazla son 12 ay gösterilir.</div>'+monthChart(P.series)+'</div>'+
     '<div class="card"><h2>Bölümler</h2><div class="hint">Tüm haftaların ortalaması; sağda son haftası ('+esc(lastRow?lastRow.label:"–")+')</div>'+
       bars(P.sections.map((x,i)=>({name:x.name,pct:x.pct,text:pctTxt(x.pct)+' <span class="muted">· '+pctTxt(P.lastSections?P.lastSections[i].pct:null)+'</span>'})),{low:60})+
       '<h2 style="margin-top:16px">Beceriler</h2>'+bars(P.skills.filter(x=>x.pct!==null),{low:60})+'</div>'+
