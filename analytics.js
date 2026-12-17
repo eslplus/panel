@@ -76,6 +76,34 @@
       .sort(function (a, b) { return a.pct - b.pct; });
   }
 
+  // Grammar success per week's structure and per rule (tag), across all weeks, from the G item codes
+  function grammarTopics(rows, weeks, meta) {
+    var topics = [], tags = {};
+    weeks.forEach(function (w) {
+      var g = (meta || {})[w.id]; if (!g) return;
+      var ok = 0, n = 0, students = 0;
+      rows.filter(function (r) { return r.weekId === w.id; }).forEach(function (r) {
+        var bits = (String(r.items || "").match(/(?:^|\s)G:([01]+)/) || [])[1] || ""; if (!bits) return; students++;
+        bits.split("").forEach(function (b, i) {
+          n++; if (b === "1") ok++;
+          var t = g.q[i]; if (!t) return; var k = w.id + "|" + t;
+          tags[k] = tags[k] || { desc: (g.tags || {})[t] || t, topic: g.topic, week: w.short, ok: 0, n: 0 }; tags[k].n++; if (b === "1") tags[k].ok++;
+        });
+      });
+      if (n) topics.push({ weekId: w.id, week: w.short, topic: g.topic || w.label, pct: Math.round(ok / n * 100), students: students });
+    });
+    var T = Object.keys(tags).map(function (k) { var t = tags[k]; return { desc: t.desc, topic: t.topic, week: t.week, pct: Math.round(t.ok / t.n * 100), n: t.n }; })
+      .filter(function (t) { return t.n >= 3; }).sort(function (a, b) { return a.pct - b.pct; });
+    return { topics: topics.sort(function (a, b) { return a.pct - b.pct; }), rules: T };
+  }
+  // Hardest questions of one week, with the question text and its correct answer when the lab content is known
+  function hardQuestions(rows, meta, limit) {
+    return questions(rows).slice(0, limit || 5).map(function (q) {
+      var it = meta && meta.items && meta.items[q.sec] && meta.items[q.sec][q.no - 1];
+      return Object.assign({ text: it ? it.q : "", answer: it ? it.a : "" }, q);
+    });
+  }
+
   // One student's progress (used by the panel profile and the student page)
   function student(rows, weeks, email) {
     var R = rows.filter(function (r) { return r.email === email; }), m = {};
@@ -112,6 +140,6 @@
     return (pool || []).map(function (p) { return Object.assign({ mine: !!mine[p.weekId + "|" + p.word] }, p); });
   }
 
-  root.LabStats = { round1: round1, grammarNotes: grammarNotes, poolFor: poolFor, SECTIONS: SECTIONS, SKILLS: SKILLS, avg: avg, summary: summary, trend: trend, groups: groups, sectionPct: sectionPct, skillPct: skillPct, missedWords: missedWords, questions: questions, student: student };
+  root.LabStats = { round1: round1, grammarNotes: grammarNotes, poolFor: poolFor, SECTIONS: SECTIONS, SKILLS: SKILLS, avg: avg, summary: summary, grammarTopics: grammarTopics, hardQuestions: hardQuestions, trend: trend, groups: groups, sectionPct: sectionPct, skillPct: skillPct, missedWords: missedWords, questions: questions, student: student };
   if (typeof module !== "undefined") module.exports = root.LabStats;
 })(typeof window !== "undefined" ? window : this);

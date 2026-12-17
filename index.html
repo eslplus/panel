@@ -76,6 +76,8 @@ main{padding:0 0 60px}
 .stat .num{font-size:38px;line-height:1;color:var(--navy)}
 .stat .lb{font-size:13px;color:var(--muted);margin-top:6px}
 .stat.hero{background:var(--navy);border-color:var(--navy)}
+.stat.wide{grid-column:span 2}.cmp{display:grid;gap:10px;margin:4px 0 10px}.cr{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) 48px;gap:10px;align-items:center;font-size:14px}.cr .cl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cr b{font-size:20px;text-align:right}.cb{height:12px;border-radius:99px;background:#efe7d8;overflow:hidden}.cb span{display:block;height:100%;border-radius:99px}.stat.wide>.num+.cmp{margin-top:10px}
+.hardq{list-style:none;margin:0;padding:0;display:grid;gap:10px}.hardq li{background:#faf6ef;border-radius:12px;padding:10px 12px}.hq-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.hq-top .muted{margin-left:auto;font-size:12px}.hq-q{margin-top:6px;font-size:14px}.hq-a{margin-top:4px;font-size:13px;color:var(--muted)}
 .stat.hero .num{color:#fff;font-size:52px}.stat.hero .lb{color:#C8D3E6}
 .stat.alert .num{color:var(--red)}
 .two{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:start}
@@ -616,8 +618,8 @@ function collectiveNote(from,to){
 }
 function vCalendar(){
   const [y,m]=calMonth.split("-").map(Number), first=new Date(Date.UTC(y,m-1,1)), startDow=(first.getUTCDay()+6)%7, daysIn=new Date(Date.UTC(y,m,0)).getUTCDate();
-  // managers see everyone's leave; a teacher sees only their own (colleagues' names stay private)
-  const L=(mgr()?B.leaves:(B.myLeaves||[])).filter(l=>!l.collective && (l.status==="Onaylandı"||l.status==="Beklemede")), hol=new Set(B.holidays), HN=B.holidayNames||{};
+  // managers see everyone's leave; a teacher sees their own leave plus colleagues' approved leave (name and dates only)
+  const L=(mgr()?B.leaves:(B.myLeaves||[]).concat((B.colleagues||[]).map(c=>({name:c.name,start:c.start,end:c.end,status:"Onaylandı",type:"izinli"})))).filter(l=>!l.collective && (l.status==="Onaylandı"||l.status==="Beklemede")), hol=new Set(B.holidays), HN=B.holidayNames||{};
   let cells='', monthList=[];
   ["Pzt","Sal","Çar","Per","Cum","Cmt","Paz"].forEach(d=>cells+='<div class="dow">'+d+'</div>');
   for(let i=0;i<startDow;i++) cells+='<div class="day out"></div>';
@@ -708,6 +710,23 @@ function printReport(mode, title, sub){
   window.addEventListener("afterprint",done);
   setTimeout(()=>{ try{ window.print(); }catch(e){ toast("Bu önizlemede yazdırma açılamıyor; gerçek panelde çalışır."); done(); } },50);
 }
+// Course average for the shown weeks: managers from all results, teachers from the course totals (numbers only)
+function courseAvg(D, weeks){
+  const ids=new Set(weeks.map(w=>w.id)); let sum=0, n=0;
+  if(D.course) Object.keys(D.course).forEach(k=>{ if(ids.has(k.split("|")[0])){ sum+=D.course[k][0]; n+=D.course[k][1]; } });
+  else D.rows.forEach(r=>{ if(ids.has(r.weekId)){ sum+=r.total; n++; } });
+  return n? Math.round(sum/n) : null;
+}
+// Success tile: the group's average against the course average (blue); the group is red when below the course
+function successTile(mine, course, label){
+  const v=x=>x==null?"–":"%"+x;
+  if(!label) return '<div class="stat wide"><div class="lb" style="margin:0 0 8px">Genel kurs başarısı</div><div class="num" style="color:#3771A2">'+v(course)+'</div><div class="cmp"><div class="cb"><span style="width:'+(course||0)+'%;background:#3771A2"></span></div></div><div class="lb">Bitirilen haftaların ortalama puanı (100 üzerinden)</div></div>';
+  const below = mine!=null && course!=null && mine<course, col = below ? "#A30B37" : "#2E7D4F", diff = mine!=null&&course!=null ? mine-course : null;
+  return '<div class="stat wide"><div class="cmp">'+
+    '<div class="cr"><span class="cl">'+esc(label)+'</span><div class="cb"><span style="width:'+(mine||0)+'%;background:'+col+'"></span></div><b style="color:'+col+'">'+v(mine)+'</b></div>'+
+    '<div class="cr"><span class="cl">Genel kurs başarısı</span><div class="cb"><span style="width:'+(course||0)+'%;background:#3771A2"></span></div><b style="color:#3771A2">'+v(course)+'</b></div></div>'+
+    '<div class="lb">'+(diff==null?'Henüz yeterli sonuç yok.':diff===0?'Genel kurs ortalamasıyla aynı.':'Genel kurs ortalamasının '+Math.abs(diff)+' puan '+(diff<0?'altında':'üstünde')+'.')+' Ortalama puan, 100 üzerinden.</div></div>';
+}
 async function vStudents(){
   if(!LABD){
     $("view").innerHTML='<div class="card"><div class="empty">Sonuçlar yükleniyor…</div></div>';
@@ -722,7 +741,8 @@ async function vStudents(){
   const rows = rowsG.filter(r=>!SF.week || r.weekId===SF.week);
   const sum=S_.summary(rows, weeks, roster), tr=S_.trend(rowsG, weeksAll);
   const qWeek = SF.week || [...weeksAll].reverse().find(w=>rowsG.some(r=>r.weekId===w.id) && rowsG.filter(r=>r.weekId===w.id).length>=3)?.id || weeksAll[weeksAll.length-1].id;
-  const qW = weeksAll.find(w=>w.id===qWeek), hard=S_.questions(rowsG.filter(r=>r.weekId===qWeek)).slice(0,6);
+  const qW = weeksAll.find(w=>w.id===qWeek), hard=S_.hardQuestions(rowsG.filter(r=>r.weekId===qWeek), (D.grammarMeta||{})[qWeek], 5);
+  const GT = S_.grammarTopics(rows, weeks, D.grammarMeta);
   const teachers=[...new Set(D.students.flatMap(s=>tList(s.teacher)).concat(D.rows.map(r=>r.teacher)))].sort((a,b)=>a.localeCompare(b,"tr")), pkgs=[...new Set(D.students.map(s=>s.package))].sort((a,b)=>a.localeCompare(b,"tr"));
   const opt=(v,l,sel)=>'<option value="'+esc(v)+'"'+(v===sel?" selected":"")+'>'+esc(l)+'</option>';
   const fw = SF.week ? weeksAll.find(w=>w.id===SF.week) : weeksAll[weeksAll.length-1];
@@ -746,8 +766,7 @@ async function vStudents(){
       '<button class="btn sm line sp" id="spdf">PDF olarak indir</button><button class="btn sm line" id="scsv">Excel için indir (CSV)</button></div>'+
       (D.teacherView?'<div class="hint">Yalnızca sizin öğrencileriniz gösteriliyor.</div>':'')+'</div>'+
     '<div class="stats">'+
-      '<div class="stat hero"><div class="num">'+pctTxt(sum.participation)+'</div><div class="lb">Katılım ('+sum.results+' sonuç / '+roster.length+' öğrenci × '+weeks.length+' hafta)</div></div>'+
-      '<div class="stat"><div class="num">'+(sum.avgTotal??"–")+'</div><div class="lb">Ortalama puan (100 üzerinden)</div></div>'+
+      successTile(sum.avgTotal, courseAvg(D, weeks), D.teacherView ? "Öğrencilerinizin başarısı" : SF.teacher ? SF.teacher+" öğrencileri" : SF.pkg ? SF.pkg : "")+
       '<div class="stat"><div class="num">'+pctTxt(sum.onTime)+'</div><div class="lb">Pazar 23.59\'a kadar bitiren</div></div>'+
       '<div class="stat"><div class="num">'+(sum.avgMin??"–")+'<span style="font-size:20px"> dk</span></div><div class="lb">Ortalama süre</div></div></div>'+
     '<div class="two"><div class="card"><h2>Haftalık ortalama puan</h2><div class="hint">Her haftayı bitiren öğrencilerin ortalaması.'+(C.addDays(weeksAll[weeksAll.length-1].id,6)>=B.today?' Son hafta ('+esc(weeksAll[weeksAll.length-1].short)+') henüz bitmedi; ortalaması değişebilir.':'')+'</div>'+
@@ -757,8 +776,13 @@ async function vStudents(){
       '<h2 style="margin-top:18px">Soru türü ve beceriler</h2>'+bars(S_.skillPct(rows).filter(x=>x.pct!==null),{low:60})+'<div class="hint" style="margin-top:8px">Kırmızı çubuk: %60\'ın altı.</div></div>'+
       '<div class="card"><h2>En çok karıştırılan kelimeler</h2><div class="hint">Vocabulary bölümlerinde yanlış eşleştiren öğrenci sayısı</div>'+
         (rows.length?'<ol class="words">'+S_.missedWords(rows,8).map(w=>'<li><span>'+esc(w.word)+'</span><b>'+w.n+'</b></li>').join("")+'</ol>':'<div class="empty">Sonuç yok.</div>')+
-      '<h2 style="margin-top:18px">En zor sorular</h2><div class="hint">'+esc(qW.label)+' · doğru cevaplayanların oranı</div>'+
-        (hard.length?bars(hard.map(q=>({name:q.section+' · '+q.no+'. soru',pct:q.pct})),{low:50}):'<div class="empty">Sonuç yok.</div>')+'</div></div>'+
+      '</div></div>'+
+    '<div class="two"><div class="card"><h2>En çok zorlanılan gramer yapıları</h2><div class="hint">'+(SF.week?esc(weeksAll.find(w=>w.id===SF.week).label):'Tüm haftalar')+' · gramer sorularında doğru cevap oranı, en düşükten</div>'+
+        (GT.topics.length?bars(GT.topics.map(t=>({name:t.topic+' · '+t.week, pct:t.pct})),{low:60}):'<div class="empty">Sonuç yok.</div>')+
+        (GT.rules.length?'<h2 style="margin-top:18px">En çok hata yapılan kurallar</h2>'+bars(GT.rules.slice(0,5).map(t=>({name:t.desc+' · '+t.topic, pct:t.pct})),{low:60}):'')+'</div>'+
+      '<div class="card"><h2>En zor 5 soru</h2><div class="hint">'+esc(qW.label)+' · doğru cevaplayanların oranı</div>'+
+        (hard.length?'<ol class="hardq">'+hard.map(q=>'<li><div class="hq-top"><span class="chip '+(q.pct<50?'warn':'info')+'">%'+q.pct+'</span><b>'+esc(q.section)+' · '+q.no+'. soru</b><span class="muted">'+q.n+' öğrenci</span></div>'+
+          (q.text?'<div class="hq-q">'+esc(q.text)+'</div><div class="hq-a">Doğru cevap: <b>'+esc(q.answer)+'</b></div>':'')+'</li>').join("")+'</ol>':'<div class="empty">Sonuç yok.</div>')+'</div></div>'+
     (M && !SF.teacher && !SF.pkg ? '<div class="two grp2">'+grpTable("Hocalara göre","teacher")+grpTable("Paketlere göre","package")+'</div>' : '')+
     '<div class="card"><div class="toolbar"><h2 style="margin-right:auto">Öğrenciler</h2><input id="sq" placeholder="Öğrenci ara" value="'+esc(SF.q)+'" aria-label="Öğrenci ara"></div>'+
       '<table class="tbl stack"><thead><tr><th>Öğrenci</th>'+(M?'<th class="hide-m">Hoca</th>':'')+'<th class="hide-m">Paket</th><th>Haftalar</th><th class="r">Son puan</th><th class="r hide-m" title="İlk haftadan son haftaya">Değişim</th><th class="hide-m">Gidişat</th></tr></thead><tbody>'+
@@ -805,8 +829,8 @@ function openStudent(email){
     '<div class="card"><h2>Grammar notları</h2><div class="hint">Her hafta Grammar bölümündeki 5 sorudan yanlış yaptığı kurallar</div><div class="gnotes">'+
       S_.grammarNotes(D.rows, D.weeks, email, D.grammarMeta).map(g=>'<div class="gn'+(!g.done?" off":g.weak.length?"":" ok")+'"><div class="gh"><b>'+esc(g.label)+'</b><span>'+esc(g.topic)+'</span>'+(g.done?'<span class="gs">'+g.correct+' / '+g.total+'</span>':'')+'</div><div class="gt">'+
         (!g.done?'Bu haftayı bitirmedi.':!g.weak.length?'Tam puan; bu konuda eksik görünmüyor.':'Tekrar etmeli: '+g.weak.map(w=>esc(w.desc)+(w.of>1?' ('+w.wrong+' / '+w.of+' soru)':'')).join('; ')+'.')+'</div></div>').join("")+'</div></div>'+
-    '<div class="card"><h2>Tekrar etmesi gereken kelimeler</h2><div class="hint">Yanlış eşleştirdiği kelimeler; sayı, kaç kez karıştırdığı</div>'+
-      (P.words.length?'<div class="wchips">'+P.words.map(w=>'<span class="chip info">'+esc(w.word)+(w.n>1?' ×'+w.n:'')+'</span>').join("")+'</div>':'<div class="empty">Karıştırdığı kelime yok.</div>')+'</div>'+
+    '<div class="card"><h2>Tekrar etmesi gereken kelimeler</h2><div class="hint">Yanlış eşleştirdiği kelimeler</div>'+
+      (P.words.length?'<div class="wchips">'+P.words.map(w=>'<span class="chip info">'+esc(w.word)+'</span>').join("")+'</div>':'<div class="empty">Karıştırdığı kelime yok.</div>')+'</div>'+
     '<div class="card"><h2>Kurum genelinde en çok zorlanılan kelimeler</h2><div class="hint">Öğrencilerin en çok zorlandığı 6 kelime.</div>'+
       '<ol class="words pool">'+S_.poolFor(D.wordPool, D.rows, email).slice(0,6).map(w=>'<li><span>'+esc(w.word)+(w.mine?'<span class="pdot" title="Öncelikli tekrar">•</span>':'')+' <span class="muted">· '+esc(w.week)+'</span></span></li>').join("")+'</ol>'+(S_.poolFor(D.wordPool, D.rows, email).slice(0,6).some(w=>w.mine)?'<div class="hint pnote"><span class="pdot">•</span> İşaretli kelimeler bu öğrenci için öncelikli tekrar önerilir.</div>':'')+'</div>'+
     histCard(D, email)+
